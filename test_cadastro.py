@@ -70,7 +70,7 @@ class TestCadastro(unittest.TestCase):
         with mock.patch.object(cadastro, "enviar_para_impressora") as imp, \
                 mock.patch("builtins.print"):
             cadastro.menu_imprimir(self.cad, saida)
-        imp.assert_called_once_with(os.path.abspath(saida))
+        imp.assert_called_once_with(os.path.abspath(saida), None)
         texto = open(saida, encoding="utf-8").read()
         self.assertIn("Lista ordenada por NOME", texto)
         self.assertIn("Lista ordenada por IDADE", texto)

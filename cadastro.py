@@ -148,16 +148,61 @@ def imprimir_tabela(registros, titulo=None):
     print(formatar_tabela(registros, titulo))
 
 
-def imprimir_no_windows(caminho):
-    caminho_ps = caminho.replace("'", "''")
+def powershell(comando):
+    return subprocess.run(
+        ["powershell", "-NoProfile", "-Command",
+         "[Console]::OutputEncoding = [Text.Encoding]::UTF8; " + comando],
+        check=True, capture_output=True, text=True, encoding="utf-8")
+
+
+def aspas_ps(texto):
+    return "'" + texto.replace("'", "''") + "'"
+
+
+def listar_impressoras():
+    if platform.system() != "Windows":
+        return []
+    try:
+        saida = powershell(
+            "Get-CimInstance Win32_Printer | "
+            "ForEach-Object { $_.Name + '|' + $_.Default }").stdout
+    except (OSError, subprocess.CalledProcessError):
+        return []
+    impressoras = []
+    for linha in saida.splitlines():
+        if "|" in linha:
+            nome, padrao = linha.rsplit("|", 1)
+            impressoras.append((nome.strip(), padrao.strip().lower() == "true"))
+    return impressoras
+
+
+def escolher_impressora():
+    impressoras = listar_impressoras()
+    if not impressoras:
+        return None
+    print("\nImpressoras instaladas:")
+    for i, (nome, padrao) in enumerate(impressoras, 1):
+        print(f"{i} - {nome}" + ("  (padrão)" if padrao else ""))
+    print("Obs.: 'Microsoft Print to PDF', 'XPS', 'OneNote' e 'Fax' não imprimem no papel.")
+    escolha = input("Número da impressora [Enter = padrão]: ").strip()
+    if escolha.isdigit() and 1 <= int(escolha) <= len(impressoras):
+        return impressoras[int(escolha) - 1][0]
+    return None
+
+
+def imprimir_no_windows(caminho, impressora=None):
+    destino = f" -Name {aspas_ps(impressora)}" if impressora else ""
     tentativas = [
-        ("PowerShell", lambda: subprocess.run(
-            ["powershell", "-NoProfile", "-Command",
-             f"Get-Content -LiteralPath '{caminho_ps}' -Encoding UTF8 | Out-Printer"],
-            check=True, capture_output=True, text=True)),
-        ("Bloco de Notas", lambda: subprocess.run(["notepad.exe", "/p", caminho], check=True)),
-        ("Windows", lambda: os.startfile(caminho, "print")),
+        ("PowerShell", lambda: powershell(
+            f"Get-Content -LiteralPath {aspas_ps(caminho)} -Encoding UTF8 | Out-Printer{destino}")),
     ]
+    if impressora:
+        tentativas.append(("Bloco de Notas", lambda: subprocess.run(
+            ["notepad.exe", "/pt", caminho, impressora], check=True)))
+    else:
+        tentativas.append(("Bloco de Notas", lambda: subprocess.run(
+            ["notepad.exe", "/p", caminho], check=True)))
+        tentativas.append(("Windows", lambda: os.startfile(caminho, "print")))
     erros = []
     for nome, tentar in tentativas:
         try:
@@ -170,9 +215,9 @@ def imprimir_no_windows(caminho):
     raise RuntimeError("; ".join(erros))
 
 
-def enviar_para_impressora(caminho):
+def enviar_para_impressora(caminho, impressora=None):
     if platform.system() == "Windows":
-        return imprimir_no_windows(caminho)
+        return imprimir_no_windows(caminho, impressora)
     for comando in (["lp", caminho], ["lpr", caminho]):
         if shutil.which(comando[0]):
             subprocess.run(comando, check=True)
@@ -261,9 +306,10 @@ def menu_imprimir(cad, arquivo_saida=ARQUIVO_IMPRESSAO):
     with open(caminho, "w", encoding="utf-8") as f:
         f.write(texto + "\n")
     print(f"Relatório salvo em: {caminho}")
+    impressora = escolher_impressora()
     try:
-        metodo = enviar_para_impressora(caminho)
-        print(f"Relatório enviado para a impressora padrão (via {metodo}).")
+        metodo = enviar_para_impressora(caminho, impressora)
+        print(f"Relatório enviado para '{impressora or 'impressora padrão'}' (via {metodo}).")
     except Exception as e:
         print(f"Não foi possível enviar para a impressora ({e}).")
         print("Abra o arquivo acima e imprima pelo editor de texto (Ctrl+P).")
