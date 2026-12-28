@@ -1,8 +1,12 @@
 import json
 import os
+import platform
+import shutil
+import subprocess
 import unicodedata
 
 ARQUIVO_PADRAO = "clientes.json"
+ARQUIVO_IMPRESSAO = "relatorio_clientes.txt"
 
 CAMPOS = {
     "nome": str,
@@ -121,22 +125,39 @@ class Cadastro:
         return sorted(self.registros, key=chave, reverse=decrescente)
 
 
-def imprimir_tabela(registros, titulo=None):
+def formatar_tabela(registros, titulo=None):
+    linhas = []
     if titulo:
-        print(f"\n=== {titulo} ===")
+        linhas += ["", f"=== {titulo} ==="]
     if not registros:
-        print("(nenhum registro)")
-        return
+        linhas.append("(nenhum registro)")
+        return "\n".join(linhas)
     cabecalho = ["id"] + list(CAMPOS)
     larguras = {
         c: max(len(c), *(len(str(r[c])) for r in registros)) for c in cabecalho
     }
     linha = " | ".join(c.upper().ljust(larguras[c]) for c in cabecalho)
-    print(linha)
-    print("-" * len(linha))
+    linhas += [linha, "-" * len(linha)]
     for r in registros:
-        print(" | ".join(str(r[c]).ljust(larguras[c]) for c in cabecalho))
-    print(f"Total: {len(registros)} registro(s)")
+        linhas.append(" | ".join(str(r[c]).ljust(larguras[c]) for c in cabecalho))
+    linhas.append(f"Total: {len(registros)} registro(s)")
+    return "\n".join(linhas)
+
+
+def imprimir_tabela(registros, titulo=None):
+    print(formatar_tabela(registros, titulo))
+
+
+def enviar_para_impressora(caminho):
+    sistema = platform.system()
+    if sistema == "Windows":
+        os.startfile(caminho, "print")
+        return
+    for comando in (["lp", caminho], ["lpr", caminho]):
+        if shutil.which(comando[0]):
+            subprocess.run(comando, check=True)
+            return
+    raise RuntimeError("nenhum comando de impressão (lp/lpr) encontrado")
 
 
 def ler_id(mensagem="Informe o ID: "):
@@ -210,6 +231,24 @@ def menu_listar(cad):
     imprimir_tabela(cad.listar_ordenado("idade"), "Lista ordenada por IDADE")
 
 
+def menu_imprimir(cad, arquivo_saida=ARQUIVO_IMPRESSAO):
+    texto = "\n".join([
+        "RELATÓRIO DE CLIENTES",
+        formatar_tabela(cad.listar_ordenado("nome"), "Lista ordenada por NOME"),
+        formatar_tabela(cad.listar_ordenado("idade"), "Lista ordenada por IDADE"),
+    ])
+    caminho = os.path.abspath(arquivo_saida)
+    with open(caminho, "w", encoding="utf-8") as f:
+        f.write(texto + "\n")
+    print(f"Relatório salvo em: {caminho}")
+    try:
+        enviar_para_impressora(caminho)
+        print("Relatório enviado para a impressora padrão.")
+    except Exception as e:
+        print(f"Não foi possível enviar para a impressora ({e}).")
+        print("Abra o arquivo acima e imprima pelo editor de texto (Ctrl+P).")
+
+
 def main(arquivo=ARQUIVO_PADRAO):
     cad = Cadastro(arquivo)
     acoes = {
@@ -218,6 +257,7 @@ def main(arquivo=ARQUIVO_PADRAO):
         "3": ("Excluir", menu_excluir),
         "4": ("Pesquisar (campos texto)", menu_pesquisar),
         "5": ("Listar ordenado por nome e por idade", menu_listar),
+        "6": ("Imprimir listas na impressora", menu_imprimir),
     }
     while True:
         print("\n===== CADASTRO DE CLIENTES =====")

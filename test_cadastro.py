@@ -63,6 +63,19 @@ class TestCadastro(unittest.TestCase):
         self.assertEqual([r["nome"] for r in self.cad.listar_ordenado("nome")], ["ana", "Bruno", "Carlos"])
         self.assertEqual([r["idade"] for r in self.cad.listar_ordenado("idade")], [25, 33, 40])
 
+    def test_relatorio_para_impressao(self):
+        from unittest import mock
+        import cadastro
+        saida = os.path.join(self.dir.name, "relatorio.txt")
+        with mock.patch.object(cadastro, "enviar_para_impressora") as imp, \
+                mock.patch("builtins.print"):
+            cadastro.menu_imprimir(self.cad, saida)
+        imp.assert_called_once_with(os.path.abspath(saida))
+        texto = open(saida, encoding="utf-8").read()
+        self.assertIn("Lista ordenada por NOME", texto)
+        self.assertIn("Lista ordenada por IDADE", texto)
+        self.assertLess(texto.index("ana"), texto.index("Carlos"))
+
 
 if __name__ == "__main__":
     unittest.main()
