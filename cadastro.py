@@ -148,15 +148,35 @@ def imprimir_tabela(registros, titulo=None):
     print(formatar_tabela(registros, titulo))
 
 
+def imprimir_no_windows(caminho):
+    caminho_ps = caminho.replace("'", "''")
+    tentativas = [
+        ("PowerShell", lambda: subprocess.run(
+            ["powershell", "-NoProfile", "-Command",
+             f"Get-Content -LiteralPath '{caminho_ps}' -Encoding UTF8 | Out-Printer"],
+            check=True, capture_output=True, text=True)),
+        ("Bloco de Notas", lambda: subprocess.run(["notepad.exe", "/p", caminho], check=True)),
+        ("Windows", lambda: os.startfile(caminho, "print")),
+    ]
+    erros = []
+    for nome, tentar in tentativas:
+        try:
+            tentar()
+            return nome
+        except subprocess.CalledProcessError as e:
+            erros.append(f"{nome}: {(e.stderr or '').strip() or e}")
+        except OSError as e:
+            erros.append(f"{nome}: {e}")
+    raise RuntimeError("; ".join(erros))
+
+
 def enviar_para_impressora(caminho):
-    sistema = platform.system()
-    if sistema == "Windows":
-        os.startfile(caminho, "print")
-        return
+    if platform.system() == "Windows":
+        return imprimir_no_windows(caminho)
     for comando in (["lp", caminho], ["lpr", caminho]):
         if shutil.which(comando[0]):
             subprocess.run(comando, check=True)
-            return
+            return comando[0]
     raise RuntimeError("nenhum comando de impressão (lp/lpr) encontrado")
 
 
@@ -242,8 +262,8 @@ def menu_imprimir(cad, arquivo_saida=ARQUIVO_IMPRESSAO):
         f.write(texto + "\n")
     print(f"Relatório salvo em: {caminho}")
     try:
-        enviar_para_impressora(caminho)
-        print("Relatório enviado para a impressora padrão.")
+        metodo = enviar_para_impressora(caminho)
+        print(f"Relatório enviado para a impressora padrão (via {metodo}).")
     except Exception as e:
         print(f"Não foi possível enviar para a impressora ({e}).")
         print("Abra o arquivo acima e imprima pelo editor de texto (Ctrl+P).")
